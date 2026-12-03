@@ -575,7 +575,10 @@ class App:
         due = ((self.banner_until and mono >= self.banner_until) or (self.aspect_until and mono >= self.aspect_until)
                or (self.logo_until and mono >= self.logo_until) or (self.digits and mono - self.digit_time > DIGIT_WAIT)
                or (self.exit_until and mono >= self.exit_until))
-        if (self.dirty or due) and mono - self.last_draw >= (0.2 if self.tuning else 0.12):
+        # A single-page overlay is hidden while its next frame is staged. Retry promptly rather
+        # than leaving it blank for the normal 120/200 ms redraw interval.
+        draw_interval = 0.02 if getattr(self.ov, 'staged', None) is not None else (0.2 if self.tuning else 0.12)
+        if (self.dirty or due) and mono - self.last_draw >= draw_interval:
             self.last_draw = mono
             if self.exit_until and mono >= self.exit_until:
                 self.exit_until = 0.0
