@@ -2,7 +2,7 @@
 
 Turn a MiSTer into a 90s set-top box. It builds **live TV channels from your own Jellyfin and Plex libraries**: shows start on the half hour, ad breaks fill the gaps, a scrolling guide lists what's on, and changing channel goes through a burst of static. Point it at a CRT and press channel up. You start it like any other core: **Other → MiSTer 90s TV**.
 
-> **Version 0.7.2b (beta).** Tested on one MiSTer (analog CRT output), Jellyfin 10.11 and Plex 1.43; a user reports it also works with Jellyfin 12.4 and S-Video. Expect rough edges and please report them.
+> **Version 0.7.3b (beta).** Tested on one MiSTer (analog CRT output), Jellyfin 10.11 and Plex 1.43; a user reports it also works with Jellyfin 12.4 and S-Video. Expect rough edges and please report them.
 
 | Channel banner | Guide (Satellite look) | Set-up screen |
 |---|---|---|

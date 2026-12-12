@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.3b (beta)
+
+- **Fix: the on-screen guide, banners and slates now work on a small framebuffer.** If the MiSTer's framebuffer is too small for three full-colour 640x480 pages (for example with `fb_size` set to 2 or 4 in `MiSTer.ini`), the overlay now uses a lighter 16-bit colour format and fewer pages instead of failing, and says so in the log. Thanks to scr512 for the fix (pull request #4).
+- **New: choose what a channel shows when nothing is on.** In Studio, under **When nothing is on**: the "Back in a moment" slate (as before), a short clip from the channel's own shows, or the TV colour-bar test pattern. A channel with no ad pool has such gaps whenever a programme is shorter than its slot. Not yet tried on the TV in every case.
+
 ## 0.7.2b (beta)
 
 - **Fix: the YouTube player could open by itself after you left our core.** If a video error happened just as you went back to the MiSTer menu, the player's self-recovery took the menu for a stuck core and reloaded the plain H.264 core, which the YouTube player (started again for you by our starter) then picked up and showed its own screen. The player now never recovers or reloads anything once the MiSTer has left our core, and when it does recover a stuck core it reloads it through Other > MiSTer 90s TV, so the starter keeps treating it as ours.

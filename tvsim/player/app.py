@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 
 from .. import netinfo, share, streams
-from ..schedule import Scheduler
+from ..schedule import Airing, Scheduler
 from ..store import channels_from_json, items_from_catalog, load_json
 from . import guide, h264feed, h264ring as hr, rumble
 from .aspect import AspectBook
@@ -26,6 +26,25 @@ BLUE, DARK, MID = rgb(0, 0, 112), rgb(0, 0, 64), rgb(0, 0, 150)
 WHITE, YELLOW, CYAN, SEL = rgb(255, 255, 255), rgb(255, 224, 0), rgb(96, 224, 255), rgb(0, 112, 160)
 RED = rgb(150, 0, 0)
 BLACK = rgb(0, 0, 0)
+GAP_MODES = ('slate', 'clip', 'pattern')
+
+
+def draw_bars(c):
+    """The SMPTE colour bars (EG 1-1990), the usual TV test pattern, over the whole 640x480 canvas."""
+    bars = [(192, 192, 192), (192, 192, 0), (0, 192, 192), (0, 192, 0), (192, 0, 192), (192, 0, 0), (0, 0, 192)]
+    for k, col in enumerate(bars):                                                   # the seven bars: 2/3 of the height
+        c.rect(k * 640 // 7, 0, (k + 1) * 640 // 7 - k * 640 // 7, 320, rgb(*col))
+    strip = [(0, 0, 192), (19, 19, 19), (192, 0, 192), (19, 19, 19), (0, 192, 192), (19, 19, 19), (192, 192, 192)]
+    for k, col in enumerate(strip):                                                  # the thin reverse strip
+        c.rect(k * 640 // 7, 320, (k + 1) * 640 // 7 - k * 640 // 7, 40, rgb(*col))
+    low = [(0, 33, 76), (255, 255, 255), (50, 0, 106), (19, 19, 19)]                  # -I, white, +Q, then black with the PLUGE bars
+    x = 0
+    for col in low:
+        c.rect(x, 360, 114, 120, rgb(*col))
+        x += 114
+    for col, w in (((10, 10, 10), 61), ((19, 19, 19), 61), ((29, 29, 29), 61), ((19, 19, 19), 640 - x - 183)):
+        c.rect(x, 360, w, 120, rgb(*col))
+        x += w
 TUNING_MAX = 15.0            # seconds: the static never stays longer than this even if no picture arrives
 
 
@@ -118,6 +137,7 @@ class App:
         self.guide_cache = {}
         self.theme = guide.DEFAULT_THEME
         self.slate = None
+        self.slate_pattern = False                         # True: the slate is the colour-bar test pattern
         self.exit_until = 0.0
         self.dirty = True
         self.last_poll = self.last_draw = 0.0
@@ -395,6 +415,8 @@ class App:
             c.text(48, 200, 'Done. Starting the channels...', WHITE, BLUE, 2)
 
     def draw_slate(self, c):
+        if self.slate_pattern:
+            return draw_bars(c)
         title, sub = self.slate
         c.rect(0, 0, 640, 480, BLUE)
         c.rect(0, 200, 640, 4, CYAN)
@@ -663,14 +685,14 @@ class App:
             date += dt.timedelta(days=1)
         return entries
 
-    def play(self, ch, airing, off):
+    def play(self, ch, airing, off, gap=False):
         item = airing.item
         self.ring.new_session()
         try:
             self.ring.request_settings(analog_aspect=2)      # the core stays on Letterbox; the crop modes trim the stream itself
         except hr.RingError:
             pass
-        self.chain_on = bool(self.cfg.get('chain', True))
+        self.chain_on = bool(self.cfg.get('chain', True)) and not gap     # (a gap clip is one clip: the programme after it comes by the clock)
         self.tuning, self.tuning_start = 'CH %02d' % ch.number, time.monotonic()
         self.tuning_until = self.tuning_start + TUNING_MAX
         if self.chain_on:
@@ -712,14 +734,48 @@ class App:
         self.dirty = True
         self.log('channels found: %d' % len(self.channels))
 
-    def wait_slate(self, title, sub, until_ts):
-        self.slate = (title, sub)
+    def wait_slate(self, title, sub, until_ts, pattern=False):
+        self.slate, self.slate_pattern = (title, sub), pattern
         self.dirty = True
         self.end_ts = until_ts
         while not self.service():
             time.sleep(0.03)
-        self.slate = None
+        self.slate, self.slate_pattern = None, False
         self.dirty = True
+
+    def read_gap_mode(self):
+        """What a channel shows while nothing is scheduled: 'slate' (Back in a moment), 'clip' or 'pattern' (gap_fill.txt, set in Studio)."""
+        try:
+            with open(os.path.join(self.folder, 'gap_fill.txt'), encoding='utf-8') as f:
+                m = f.read().strip()
+        except OSError:
+            return 'slate'
+        return m if m in GAP_MODES else 'slate'
+
+    def gap_clip(self, ch, airing, off):
+        """-> (item, start offset) of a piece of one of the channel's own programmes to fill the gap, or None. Chosen from the channel and the
+        time only, so every MiSTer shows the same piece at the same moment."""
+        gap = airing.end - airing.start
+        ids = sorted({i for p in ch.pools if p.name != ch.commercial_pool for i in p.item_ids})
+        found = [self.items[i] for i in ids if i in self.items and self.items[i].duration >= gap + 60 and self.items[i].kind != 'filler']
+        if not found:
+            return None
+        rng = random.Random('gap:%d:%d:%s' % (ch.number, airing.start, dt.date.today().isoformat()))
+        item = rng.choice(found)
+        return item, rng.randrange(0, int(item.duration - gap - 30) + 1) + off
+
+    def gap(self, ch, airing, off):
+        mode = self.read_gap_mode()
+        if mode == 'clip':
+            pick = self.gap_clip(ch, airing, off)
+            if pick:
+                try:
+                    self.play(ch, Airing(airing.start, airing.end, pick[0], airing.slot), pick[1], gap=True)
+                except hr.RingError:
+                    raise
+                except (RuntimeError, OSError) as exc:
+                    self.log('  the gap clip failed (%s): showing the slate' % exc)
+        self.wait_slate(ch.name.upper(), 'Back in a moment', self.end_ts, pattern=(mode == 'pattern'))     # (returns at once if the clip ran to the end)
 
     def open_core(self, reload=False):
         entry = our_entry() if reload and os.environ.get('C90_GUARD') else None
@@ -823,8 +879,10 @@ class App:
                 if not self.sched.is_ad(ch, item) and off < 8:
                     self.show_banner()
                 try:
-                    if item.kind == 'filler' or off >= item.duration - 2:
-                        self.wait_slate(ch.name.upper(), 'Back in a moment' if item.kind == 'filler' else '', self.end_ts)
+                    if item.kind == 'filler':
+                        self.gap(ch, airing, off)
+                    elif off >= item.duration - 2:
+                        self.wait_slate(ch.name.upper(), '', self.end_ts)
                     else:
                         self.play(ch, airing, off)
                     failures = 0

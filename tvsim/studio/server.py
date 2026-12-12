@@ -373,6 +373,22 @@ class State:
         BUILD.mkdir(parents=True, exist_ok=True)
         (BUILD / 'guide_theme.txt').write_text(name, encoding='utf-8')
 
+    # what a channel shows while nothing is on: one word in <data>/gap_fill.txt, which the player reads at each gap --------------------
+    GAPS = (('slate', 'The "Back in a moment" slate'), ('clip', "A short clip from the channel's own shows"), ('pattern', 'The TV test pattern (colour bars)'))
+
+    def gap_fill(self):
+        try:
+            t = (BUILD / 'gap_fill.txt').read_text(encoding='utf-8').strip()
+        except OSError:
+            return 'slate'
+        return t if t in [k for k, _ in self.GAPS] else 'slate'
+
+    def set_gap_fill(self, name):
+        if name not in [k for k, _ in self.GAPS]:
+            raise ValueError('unknown choice: %s' % name)
+        BUILD.mkdir(parents=True, exist_ok=True)
+        (BUILD / 'gap_fill.txt').write_text(name, encoding='utf-8')
+
     # channel spec ------------------------------------------------------------------------------------------------------------
     def spec(self):
         return read_json(STUDIO / 'spec.json', {'channels': []})
@@ -509,7 +525,7 @@ class State:
                          'has_credential': bool(s.get('api_key') or s.get('token')), 'indexed': self.generated.get(s['id'], ''),
                          'items': sum(1 for i in self.items if i.startswith(s['id'] + ':'))})
         return {'sources': srcs, 'groups': groups, 'spec': spec, 'stats': self.stats(spec), 'hidden_items': len(self.hidden_items),
-                'device': DEVICE, 'logos': sorted(int(n) for n in self.logo_index()), 'theme': self.theme(),
+                'device': DEVICE, 'logos': sorted(int(n) for n in self.logo_index()), 'theme': self.theme(), 'gap': self.gap_fill(), 'gaps': self.GAPS,
                 'themes': __import__('tvsim.player.guide', fromlist=['THEMES']).THEMES,
                 'share': self.share_state()}
 
@@ -615,6 +631,9 @@ def make_handler(state):
                     return self.reply({'ok': True})
                 if u == '/api/share/name':
                     return self.reply(share.set_name(str(BUILD), str(body.get('name', ''))))
+                if u == '/api/gap':
+                    state.set_gap_fill(body['gap'])
+                    return self.reply({'ok': True})
                 if u == '/api/theme':
                     state.set_theme(body['theme'])
                     return self.reply({'ok': True})

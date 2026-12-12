@@ -68,6 +68,9 @@ details summary { cursor:pointer; color:var(--cyan); }
     <h2 style="margin-top:14px">Guide look</h2>
     <div class="row"><select id="theme" style="width:100%"></select></div>
     <div class="dim" style="font-size:12px">How the TV guide looks. You can also press Start (or M) while the guide is open on the TV.</div>
+    <h2 style="margin-top:14px">When nothing is on</h2>
+    <div class="row"><select id="gap" style="width:100%"></select></div>
+    <div class="dim" style="font-size:12px">What a channel shows in a gap between programmes (when it has no ad pool to fill it).</div>
     <div id="sharecard" style="display:none">
       <h2 style="margin-top:14px">Share with other MiSTers</h2>
       <div id="sharebox"></div>
@@ -528,6 +531,7 @@ function srcForm(s) {
   });
 }
 $('#addsrc').onclick = () => srcForm(null);
+$('#gap').onchange = async e => { try { await api('/api/gap', {gap: e.target.value}); say('Saved. It shows the next time a channel has a gap.', 4000); } catch (err) { say('Failed: ' + err.message); } };
 $('#theme').onchange = async e => { try { await api('/api/theme', {theme: e.target.value}); say('Guide look saved. It shows the next time the guide is opened on the TV.', 4000); } catch (err) { say('Failed: ' + err.message); } };
 
 function paint() { paintChannels(); paintTarget(); paintEditor(); }
@@ -549,6 +553,7 @@ async function load() {
   const j = await api('/api/state');
   S.groups = j.groups; S.stats = j.stats; S.sources = j.sources; S.device = j.device; S.logos = j.logos || [];
   $('#theme').innerHTML = (j.themes || []).map(t => `<option value="${t[0]}" ${t[0] === j.theme ? 'selected' : ''}>${esc(t[1])}</option>`).join('');
+  $('#gap').innerHTML = (j.gaps || []).map(t => `<option value="${t[0]}" ${t[0] === j.gap ? 'selected' : ''}>${esc(t[1])}</option>`).join('');
   paintShare(j.share, j.device);
   if (j.device) { $('#push').textContent = 'Apply to TV'; $('#push').title = 'Build the channels; the TV switches over in a few seconds'; $('#stop').style.display = 'none'; }
   if (!S.loaded) { S.spec = j.spec; S.loaded = true; }
